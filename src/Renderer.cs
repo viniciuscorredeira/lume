@@ -57,7 +57,7 @@ class Renderer : IDisposable
     bool Wraps(Metric m)
     {
         if (m.Fraction >= 0) return false;
-        string longest = m.Key == "net" ? "↓ 999,9  ↑ 999,9 MB/s" : m.Value; // fixo na rede, para a altura não ficar mudando
+        string longest = m.Key == "net" ? "↓ 2500  ↑ 2500 Mbps" : m.Value; // fixo na rede, para a altura não ficar mudando
         return TextWidth(m.Name, bold) + TextWidth(longest, bold) + em * 0.5f > Inner;
     }
 

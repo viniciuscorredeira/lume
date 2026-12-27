@@ -236,12 +236,12 @@ class Metrics : IDisposable
         return net = m;
     }
 
-    // Os dois números usam a mesma unidade, para a linha caber no widget.
-    static string Speed(double down, double up)
+    // Em megabits por segundo, a unidade dos planos de internet (1 byte = 8 bits).
+    static string Speed(double down, double up) { return "↓ " + Megabits(down) + "  ↑ " + Megabits(up) + " Mbps"; }
+
+    static string Megabits(double bytes)
     {
-        bool mb = Math.Max(down, up) >= 1048576;
-        double unit = mb ? 1048576 : 1024;
-        string f = mb ? "0.0" : "0";
-        return "↓ " + (down / unit).ToString(f, Br) + "  ↑ " + (up / unit).ToString(f, Br) + (mb ? " MB/s" : " KB/s");
+        double mb = bytes * 8 / 1e6;
+        return mb.ToString(mb < 9.95 ? "0.#" : "0", Br);
     }
 }

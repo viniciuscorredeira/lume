@@ -13,7 +13,7 @@
 
 ## Como instalar
 
-1. Baixe o `Lume-1.0.0.zip` na [página de versões](https://github.com/viniciuscorredeira/lume/releases/latest).
+1. Baixe o `Lume-1.0.1.zip` na [página de versões](https://github.com/viniciuscorredeira/lume/releases/latest).
 2. Extraia para uma pasta fixa, por exemplo `Documentos\Lume`. Não abra de dentro do zip.
 3. Abra o `Lume.exe`.
 

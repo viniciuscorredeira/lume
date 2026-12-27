@@ -1,0 +1,5 @@
+Lume.exe
+Lume.exe.config
+settings.ini
+dist/
+*.tmp

@@ -1,19 +1,20 @@
 <p align="center"><img src="assets/logo.svg" width="128" alt="Logo do Lume"></p>
 <h1 align="center">Lume</h1>
 <p align="center">O desempenho do seu PC num widget de vidro líquido, direto na área de trabalho do Windows.</p>
-<p align="center"><img src="docs/widget.png" width="380" alt="Widget do Lume mostrando processador, placa de vídeo, memória, disco e rede"></p>
+<p align="center"><img src="docs/widget.png" width="380" alt="Widget do Lume mostrando processador e placa de vídeo com temperatura, memória, disco e rede"></p>
 
 ## O que ele faz
 
 - Mostra processador, placa de vídeo, memória, discos, rede e tempo ligado. Você escolhe o que aparece.
+- Mostra a temperatura da placa de vídeo e, se você quiser, a do processador.
 - O vidro distorce e desfoca o seu papel de parede de verdade.
 - Fica na área de trabalho, atrás das janelas, sem ícone na barra de tarefas.
-- Pode aparecer em um monitor ou em todos.
+- Tem nove lugares prontos na tela, além da tela cheia, e pode aparecer em um monitor ou em todos.
 - Tem cinco estilos de vidro, cores, tamanho, cantos e tema claro ou escuro.
 
 ## Como instalar
 
-1. Baixe o `Lume-1.0.1.zip` na [página de versões](https://github.com/viniciuscorredeira/lume/releases/latest).
+1. Baixe o `Lume-1.1.0.zip` na [página de versões](https://github.com/viniciuscorredeira/lume/releases/latest).
 2. Extraia para uma pasta fixa, por exemplo `Documentos\Lume`. Não abra de dentro do zip.
 3. Abra o `Lume.exe`.
 
@@ -32,11 +33,16 @@ Não precisa instalar mais nada: ele usa o .NET Framework 4, que já vem no Wind
 
 **O Lume abre junto com o Windows.** Para mudar isso, desligue "Abrir junto com o Windows" nos ajustes.
 
-Para remover, desligue essa opção, feche o Lume e apague a pasta.
+Para remover, desligue essa opção, feche o Lume e apague a pasta. Se você instalou a temperatura da CPU, remova antes o leitor em Ajustes > Geral.
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/ajustes-claro.png">
-  <img src="docs/ajustes-escuro.png" alt="Janela de ajustes do Lume">
+  <img src="docs/ajustes-escuro.png" alt="Ajustes do Lume: escolha do lugar do widget na tela">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/aparencia-claro.png">
+  <img src="docs/aparencia-escuro.png" alt="Ajustes do Lume: estilos de vidro, tamanho e cores">
 </picture>
 
 ## Temperatura da CPU
@@ -92,4 +98,4 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 
 ## Licença
 
-[MIT](LICENSE). O vidro partiu de dois projetos também MIT, creditados em [THIRD-PARTY.md](THIRD-PARTY.md).
+[MIT](LICENSE). Os projetos de terceiros usados no Lume estão creditados em [THIRD-PARTY.md](THIRD-PARTY.md).

@@ -23,6 +23,10 @@ class WidgetForm : LayeredForm
     readonly List<MirrorForm> mirrors = new List<MirrorForm>();
     readonly Timer timer = new Timer(), wallTimer = new Timer { Interval = 5000 }, placeTimer = new Timer { Interval = 300 };
     Tray tray;
+    Sight sight;
+    bool paused, stale; // stale = os números são de antes da pausa
+    bool heavy;         // o vidro foi redesenhado e a memória dele ainda não foi devolvida
+    int lastRead;
     List<Metric> data = new List<Metric>();
     string shown = "";
     Size shadowSize, drawn; // drawn = tamanho que está na tela agora
@@ -37,28 +41,91 @@ class WidgetForm : LayeredForm
         ContextMenu = CreateMenu();
         FormClosing += (o, e) => { ClosedByUser = true; if (placeTimer.Enabled) SavePlace(); };
         placeTimer.Tick += (o, e) => SavePlace();
-        timer.Tick += (o, e) =>
-        {
-            Size before = renderer.Measure(data);
-            timer.Interval = (int)(s.Interval * 1000);
-            data = metrics.Read(s);
-            if (s.Spot == "full" && data.Count != rows) Prepare(); // um disco entrou ou saiu
-            else if (s.Spot == "" && !dragging) KeepEdge(before, renderer.Measure(data));
-            Redraw(false);
-        };
+        timer.Tick += (o, e) => { if (!Pause()) Refill(); };
         wallTimer.Tick += (o, e) =>
         {
-            if (wall.Update()) Redraw(true);
-            else if (Environment.TickCount - lastGlass > 4000 && !dragging)
-            {
-                renderer.Rest();
-                foreach (var m in mirrors) m.Pen.Rest();
-                wall.Release(); // por último: é ele que manda recolher tudo
-            }
+            if (wall.Check()) Redraw(true);
+            else if (Environment.TickCount - lastGlass > 4000 && !dragging) Rest();
         };
         wall.Update();
         Prepare();
         Settle();
+    }
+
+    void Refill()
+    {
+        Size before = renderer.Measure(data);
+        timer.Interval = (int)(s.Interval * 1000);
+        data = metrics.Read(s);
+        lastRead = Environment.TickCount;
+        stale = false;
+        if (s.Spot == "full" && data.Count != rows) Prepare(); // um disco entrou ou saiu
+        else if (s.Spot == "" && !dragging) KeepEdge(before, renderer.Measure(data));
+        Redraw(false);
+        if (tray != null && tray.Watched) tray.Tell(data);
+    }
+
+    // Devolve a memória que só serve para redesenhar o vidro.
+    void Rest()
+    {
+        renderer.Rest();
+        foreach (var m in mirrors) m.Pen.Rest();
+        wall.Release(); // por último: é ele que manda recolher tudo
+        heavy = false;
+    }
+
+    // Ninguém está vendo: devolve true e não lê nem desenha. Coberto, confere de segundo em segundo se apareceu e ainda lê
+    // a cada 30 s, para o caso de a janela da frente ser translúcida. Com o PC bloqueado ou a tela desligada, para de vez.
+    bool Pause()
+    {
+        var state = dragging || sight == null ? Sight.State.Seen : sight.Look(Places());
+        if (state != Sight.State.Off && tray != null && tray.Watched) state = Sight.State.Seen;
+        if (state == Sight.State.Seen)
+        {
+            if (!paused) return false;
+            Resume();
+            return true;
+        }
+        if (!paused)
+        {
+            paused = true;
+            wallTimer.Stop();
+            Rest();
+        }
+        else if (heavy && Environment.TickCount - lastGlass > 4000) Rest(); // os ajustes, por cima, mexeram no widget
+        stale = true;
+        if (state == Sight.State.Off) { timer.Stop(); return true; }
+        timer.Interval = 1000;
+        if (Environment.TickCount - lastRead < 30000) return true;
+        data = metrics.Read(s);
+        lastRead = Environment.TickCount;
+        Redraw(false);
+        return true;
+    }
+
+    // Os números voltam com a segunda leitura: a primeira seria a média de toda a pausa.
+    void Resume()
+    {
+        paused = false;
+        stale = true;
+        metrics.Restart(s);
+        timer.Interval = 600;
+        timer.Start();
+        wallTimer.Start();
+        if (wall.Update()) Redraw(true);
+    }
+
+    IEnumerable<Rectangle> Places()
+    {
+        yield return new Rectangle(place, drawn);
+        foreach (var m in mirrors) yield return new Rectangle(m.Location, m.Size);
+    }
+
+    // Para o ícone perto do relógio. Durante a pausa volta a ler e não mostra número antigo.
+    List<Metric> Fresh()
+    {
+        if (paused) { sight.Touch(); Resume(); }
+        return stale ? null : data;
     }
 
     public bool Locked { get { return s.Locked; } }
@@ -77,6 +144,7 @@ class WidgetForm : LayeredForm
         shadow.Show();
         base.OnShown(e);
         Redraw(true);
+        sight = new Sight(Handle);
         timer.Start();
         wallTimer.Start();
         SyncTray();
@@ -84,7 +152,7 @@ class WidgetForm : LayeredForm
 
     void SyncTray()
     {
-        if (s.ShowTray && tray == null) tray = new Tray(CreateMenu(), () => data);
+        if (s.ShowTray && tray == null) tray = new Tray(CreateMenu(), Fresh);
         else if (!s.ShowTray && tray != null) { tray.Dispose(); tray = null; }
     }
 
@@ -96,6 +164,7 @@ class WidgetForm : LayeredForm
             wallTimer.Dispose();
             placeTimer.Dispose();
             metrics.Dispose();
+            if (sight != null) sight.Dispose();
             wall.Release();
             if (tray != null) tray.Dispose();
             foreach (var m in mirrors) m.Dispose();
@@ -131,7 +200,16 @@ class WidgetForm : LayeredForm
             m.Result = new IntPtr(Spots.Index(s.Spot));
             return;
         }
-        if (m.Msg == 0x1A && tray != null) tray.Refresh(); // WM_SETTINGCHANGE
+        if (sight != null && sight.Hear(m))
+        {
+            if (sight.Off) Pause();
+            else Resume();
+        }
+        if (m.Msg == 0x1A) // WM_SETTINGCHANGE
+        {
+            wall.Doubt();
+            if (tray != null) tray.Refresh();
+        }
         if (m.Msg == 0x7E) BeginInvoke(new Action(ScreensChanged)); // WM_DISPLAYCHANGE
         base.WndProc(ref m);
     }
@@ -251,6 +329,7 @@ class WidgetForm : LayeredForm
     // O mouse parou em cima ou apertou: um arraste pode vir aí.
     public void Warm()
     {
+        if (paused) { sight.Touch(); Resume(); }
         if (s.Locked) return;
         lastGlass = Environment.TickCount;
         wall.Warm();
@@ -350,7 +429,7 @@ class WidgetForm : LayeredForm
         drawn = size;
         for (int i = 0; i < mirrors.Count; i++) mirrors[i].Draw(images[i + 1], spots[i + 1]);
         foreach (var image in images) image.Dispose();
-        if (force) lastGlass = Environment.TickCount;
+        if (force) { lastGlass = Environment.TickCount; heavy = true; }
     }
 
     Point ShadowPlace() { return new Point(place.X - shadowMargin, place.Y - shadowMargin); }

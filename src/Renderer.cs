@@ -151,22 +151,32 @@ class Renderer : IDisposable
         int n = w * h, drop = Math.Max(1, (int)Math.Round(dpi));
         if (shadowNear == null || shadowNear.Length != n) { shadowNear = new float[n]; shadowFar = new float[n]; shadowTmp = new float[n]; }
         var all = new Rectangle(0, 0, w, h);
+        var inked = new bool[h];
         using (var mask = new Bitmap(w, h, PixelFormat.Format32bppPArgb))
         {
             using (var g = Graphics.FromImage(mask)) Draw(g, data, Color.White, false);
             var m = mask.LockBits(all, ImageLockMode.ReadOnly, PixelFormat.Format32bppPArgb);
-            byte* p = (byte*)m.Scan0;
-            for (int i = 0; i < n; i++) shadowNear[i] = shadowFar[i] = p[i * 4 + 3] / 255f;
+            for (int y = 0; y < h; y++)
+            {
+                uint* p = (uint*)m.Scan0 + y * w;
+                int x = 0;
+                while (x < w && p[x] == 0) x++;
+                inked[y] = x < w; // a maior parte das linhas de pixels não tem letra
+                Array.Clear(shadowNear, y * w, x);
+                Array.Clear(shadowFar, y * w, x);
+                for (int i = y * w + x; x < w; x++, i++) shadowNear[i] = shadowFar[i] = (p[x] >> 24) / 255f;
+            }
             mask.UnlockBits(m);
         }
-        if (crisp) Outline(shadowNear, w, h, shadowTmp);
+        if (crisp) Outline(shadowNear, w, h, shadowTmp, inked);
         else Glass.Blur(shadowNear, w, h, dpi, shadowTmp);
         Glass.Blur(shadowFar, w, h, 2.5 * dpi, shadowTmp);
-        for (int i = n - 1; i >= 0; i--)
-        {
-            float far = i >= drop * w ? shadowFar[i - drop * w] : 0;
-            shadowNear[i] = 1 - (1 - shadowNear[i] * 0.55f) * (1 - far * 0.40f);
-        }
+        fixed (float* near = shadowNear, far = shadowFar)
+            for (int i = 0; i < n; i++)
+            {
+                float below = i >= drop * w ? far[i - drop * w] : 0;
+                if (near[i] != 0 || below != 0) near[i] = 1 - (1 - near[i] * 0.55f) * (1 - below * 0.40f);
+            }
         shadowOf = data;
         shadowSize = new Size(w, h);
     }
@@ -231,15 +241,21 @@ class Renderer : IDisposable
     }
 
     // Aumenta a máscara em um pixel, sem espalhar.
-    static void Outline(float[] c, int w, int h, float[] old)
+    static unsafe void Outline(float[] mask, int w, int h, float[] copy, bool[] inked)
     {
-        Array.Copy(c, old, c.Length);
-        for (int y = 1; y < h - 1; y++)
-            for (int x = 1; x < w - 1; x++)
-            {
-                int i = y * w + x;
-                c[i] = Math.Max(old[i], 0.6f * Math.Max(Math.Max(old[i - 1], old[i + 1]), Math.Max(old[i - w], old[i + w])));
-            }
+        Array.Copy(mask, copy, mask.Length);
+        fixed (float* c = mask, old = copy)
+            for (int y = 1; y < h - 1; y++)
+                if (inked[y - 1] || inked[y] || inked[y + 1])
+                for (int i = y * w + 1, end = i + w - 2; i < end; i++)
+                {
+                    float most = old[i - 1];
+                    if (old[i + 1] > most) most = old[i + 1];
+                    if (old[i - w] > most) most = old[i - w];
+                    if (old[i + w] > most) most = old[i + w];
+                    most *= 0.6f;
+                    if (most > c[i]) c[i] = most;
+                }
     }
 
     static void Pill(Graphics g, Brush b, float x, float y, float w, float h)

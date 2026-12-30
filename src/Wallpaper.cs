@@ -37,15 +37,42 @@ class Wallpaper
     readonly object gate = new object();
     string signature = "";
     List<Screen> screens = new List<Screen>();
-    int position = 4;
+    int position = 4, checkedAt;
+    string files; // datas dos arquivos na última consulta; null = consultar de novo
     uint color;
     // Só existe enquanto o vidro está sendo redesenhado. Fica fora da memória do .NET: ao soltar, volta para o Windows na hora.
     Bitmap picture;
     BitmapData pixels;
     Rectangle bounds = new Rectangle(0, 0, 1, 1);
 
+    // O Windows avisou de uma mudança: a próxima conferência é completa.
+    public void Doubt() { files = null; }
+
+    // Conferência leve, de rotina: olha a data dos arquivos e só faz a consulta completa se algo mudou ou a cada 30 s.
+    public bool Check()
+    {
+        if (files != null && Environment.TickCount - checkedAt < 30000 && files == Files()) return false;
+        return Update();
+    }
+
+    // O Windows guarda aqui a cópia em uso: uma só ou, com imagens diferentes por monitor, uma numerada para cada.
+    string Files()
+    {
+        string all = Stamp(Transcoded);
+        for (int i = 0; i < screens.Count; i++) all += "|" + Stamp(screens[i].File) + "|" + Stamp(Transcoded.Replace("TranscodedWallpaper", "Transcoded_00" + i));
+        return all;
+    }
+
     // Recarrega só se o papel de parede ou os monitores mudaram. Devolve true se mudou.
     public bool Update()
+    {
+        bool changed = Ask();
+        checkedAt = Environment.TickCount;
+        files = Files();
+        return changed;
+    }
+
+    bool Ask()
     {
         var found = new List<Screen>();
         try

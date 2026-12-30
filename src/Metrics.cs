@@ -43,6 +43,10 @@ class Metrics : IDisposable
     double cpu;
     Metric net;
     DateTime netTime;
+    List<NetworkInterface> cards;  // placas com gateway
+    string cardIds;
+    int cardsAt;
+    volatile bool cardsChanged;
     readonly GpuTemp gpuTemp = new GpuTemp();
     IntPtr gpuQuery, gpuEngines, gpuMemory;
     readonly double vramTotal = VramTotal();
@@ -76,6 +80,7 @@ class Metrics : IDisposable
         if (gpuQuery != IntPtr.Zero) PdhCloseQuery(gpuQuery);
         gpuQuery = IntPtr.Zero;
         gpuTemp.Dispose();
+        if (cards != null) NetworkChange.NetworkAddressChanged -= CardsChanged;
     }
 
     public List<Metric> Read(Settings s)
@@ -94,6 +99,14 @@ class Metrics : IDisposable
             list.Add(new Metric { Key = "up", Name = "Tempo ligado", Value = (t.Days > 0 ? t.Days + " d " : "") + t.Hours + " h " + t.Minutes + " min" });
         }
         return list;
+    }
+
+    // Uso de CPU, GPU e rede é uma média desde a leitura anterior. Depois de uma pausa, começa a contar de novo.
+    public void Restart(Settings s)
+    {
+        cpuTime = gpuTime = 0;
+        netTime = DateTime.MinValue;
+        Read(s);
     }
 
     // Uso e temperatura na mesma linha. Sem leitura de temperatura, ela não aparece.
@@ -227,23 +240,50 @@ class Metrics : IDisposable
         }
     }
 
+    void CardsChanged(object o, EventArgs e) { cardsChanged = true; }
+
     // Só placas com gateway: evita contar duas vezes o tráfego de adaptadores virtuais.
+    // Montar a lista é caro, então ela é refeita quando o Windows avisa de uma mudança e, por garantia, a cada minuto.
+    void FindCards()
+    {
+        if (cards == null) NetworkChange.NetworkAddressChanged += CardsChanged;
+        else if (!cardsChanged && Environment.TickCount - cardsAt < 60000) return;
+        cardsChanged = false; // antes de ler: um aviso no meio da leitura vale para a próxima
+        cardsAt = Environment.TickCount;
+        cards = cards ?? new List<NetworkInterface>();
+        cards.Clear();
+        string ids = "";
+        foreach (var n in NetworkInterface.GetAllNetworkInterfaces())
+        {
+            if (n.OperationalStatus != OperationalStatus.Up || n.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;
+            if (n.GetIPProperties().GatewayAddresses.Count == 0) continue;
+            cards.Add(n);
+            ids += n.Id;
+        }
+        if (ids != cardIds) netTime = DateTime.MinValue; // outras placas, outros totais: começa a contar de novo
+        cardIds = ids;
+    }
+
     Metric Net()
     {
         if (net != null && (DateTime.UtcNow - netTime).TotalSeconds < 0.5 && netTime <= DateTime.UtcNow) return net;
         long down = 0, up = 0;
         try
         {
-            foreach (var n in NetworkInterface.GetAllNetworkInterfaces())
+            FindCards();
+            foreach (var n in cards)
             {
-                if (n.OperationalStatus != OperationalStatus.Up || n.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;
-                if (n.GetIPProperties().GatewayAddresses.Count == 0) continue;
-                var st = n.GetIPStatistics();
+                var st = n.GetIPStatistics(); // consulta o Windows de novo a cada chamada
                 down += st.BytesReceived;
                 up += st.BytesSent;
             }
         }
-        catch (NetworkInformationException) { }
+        catch (NetworkInformationException) // uma placa saiu no meio da leitura
+        {
+            cardsChanged = true;
+            cardIds = null;
+            netTime = DateTime.MinValue;
+        }
         double sec = (DateTime.UtcNow - netTime).TotalSeconds;
         bool valid = netTime != DateTime.MinValue && sec > 0 && down >= net0Down && up >= net0Up;
         var m = new Metric { Key = "net", Name = "Rede", Value = valid ? Speed((down - net0Down) / sec, (up - net0Up) / sec) : "..." };

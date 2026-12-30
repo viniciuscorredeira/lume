@@ -1,5 +1,6 @@
 using System;
 using System.Drawing;
+using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
@@ -17,6 +18,12 @@ class LayeredForm : Form
     [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr dc);
     [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr dc, IntPtr o);
     [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr o);
+    [StructLayout(LayoutKind.Sequential)] struct ImageInfo { public int Size, Width, Height; public short Planes, Bits; public int Compression, Bytes, DotsX, DotsY, Colors, Important; }
+    [DllImport("gdi32.dll")] static extern IntPtr CreateDIBSection(IntPtr dc, ref ImageInfo info, int usage, out IntPtr bits, IntPtr section, int offset);
+    [DllImport("kernel32.dll", EntryPoint = "RtlMoveMemory")] static extern void Copy(IntPtr to, IntPtr from, IntPtr bytes);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int RegisterWindowMessage(string name);
+    static readonly int ExplorerBack = RegisterWindowMessage("TaskbarCreated"); // o Explorer reiniciou
 
     readonly int extraStyle;
 
@@ -45,7 +52,16 @@ class LayeredForm : Form
     {
         base.OnShown(e);
         // Prende à área de trabalho. Só aqui, porque o WinForms troca o dono da janela ao exibi-la.
-        SetWindowLongPtr(Handle, -8, FindWindow("Progman", null));
+        Attach();
+    }
+
+    void Attach()
+    {
+        IntPtr desktop = FindWindow("Progman", null);
+        if (desktop != IntPtr.Zero) { SetWindowLongPtr(Handle, -8, desktop); return; }
+        var again = new Timer { Interval = 1000 }; // a barra de tarefas pode voltar antes da área de trabalho
+        again.Tick += (o, e) => { again.Dispose(); if (!IsDisposed) Attach(); };
+        again.Start();
     }
 
     protected override void WndProc(ref Message m)
@@ -57,6 +73,7 @@ class LayeredForm : Form
             p.Flags &= ~4u;
             Marshal.StructureToPtr(p, m.LParam, false);
         }
+        if (m.Msg == ExplorerBack) Attach();
         base.WndProc(ref m);
     }
 
@@ -68,10 +85,22 @@ class LayeredForm : Form
             to.Y + (int)Math.Round(Math.Max(0, Math.Min(1, fy)) * Math.Max(0, to.Height - size.Height)));
     }
 
+    // Cópia da imagem no formato do Windows. Faz o mesmo que GetHbitmap, sem a conversão dele.
+    static IntPtr Native(Bitmap bmp)
+    {
+        var info = new ImageInfo { Size = 40, Width = bmp.Width, Height = -bmp.Height, Planes = 1, Bits = 32 }; // altura negativa = de cima para baixo
+        IntPtr bits, h = CreateDIBSection(IntPtr.Zero, ref info, 0, out bits, IntPtr.Zero, 0);
+        if (h == IntPtr.Zero) return bmp.GetHbitmap(Color.FromArgb(0));
+        var d = bmp.LockBits(new Rectangle(Point.Empty, bmp.Size), ImageLockMode.ReadOnly, PixelFormat.Format32bppPArgb);
+        Copy(bits, d.Scan0, new IntPtr((long)d.Stride * bmp.Height));
+        bmp.UnlockBits(d);
+        return h;
+    }
+
     // Mostra a imagem na posição dada, de uma vez só.
     public void Push(Bitmap bmp, Point at)
     {
-        IntPtr screen = GetDC(IntPtr.Zero), dc = CreateCompatibleDC(screen), hbmp = bmp.GetHbitmap(Color.FromArgb(0)), old = SelectObject(dc, hbmp);
+        IntPtr screen = GetDC(IntPtr.Zero), dc = CreateCompatibleDC(screen), hbmp = Native(bmp), old = SelectObject(dc, hbmp);
         try
         {
             var size = bmp.Size;

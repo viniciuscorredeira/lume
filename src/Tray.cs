@@ -13,13 +13,18 @@ class Tray : IDisposable
 
     readonly NotifyIcon icon = new NotifyIcon { Text = "Lume" };
     string look = "";
+    int touched = Environment.TickCount - Linger;
+    const int Linger = 5000;
 
-    // "read" devolve os últimos números: o texto só é montado quando o mouse passa pelo ícone.
+    // O mouse passou pelo ícone há pouco.
+    public bool Watched { get { return Environment.TickCount - touched < Linger; } }
+
+    // "read" devolve os últimos números, ou null se eles forem antigos: o texto só é montado quando o mouse passa pelo ícone.
     public Tray(ContextMenu menu, Func<List<Metric>> read)
     {
         icon.ContextMenu = menu;
         icon.MouseClick += (o, e) => { if (e.Button == MouseButtons.Left) WidgetForm.OpenSettings(); };
-        icon.MouseMove += (o, e) => { string t = Summary(read()); if (t != icon.Text) icon.Text = t; };
+        icon.MouseMove += (o, e) => { touched = Environment.TickCount; Tell(read()); };
         Refresh();
         icon.Visible = true;
     }
@@ -46,9 +51,16 @@ class Tray : IDisposable
         catch (Exception) { return false; }
     }
 
+    public void Tell(List<Metric> data)
+    {
+        string t = Summary(data);
+        if (t != icon.Text) icon.Text = t;
+    }
+
     static string Summary(List<Metric> data)
     {
         string text = "Lume";
+        if (data == null) return text;
         foreach (var m in data)
         {
             string line = "\n" + m.Name + "  " + m.Value;

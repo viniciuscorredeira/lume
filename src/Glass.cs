@@ -282,12 +282,25 @@ static class Glass
             {
                 float* a = src + y * w, d = dst + y * w;
                 float sum = 0;
+                int first = 0;
+                while (first < w && a[first] == 0) first++;
+                if (first == w) { for (int x = 0; x < w; x++) d[x] = 0; continue; } // linha vazia, comum na sombra do texto
                 for (int k = -rad; k <= rad; k++) sum += a[Math.Max(0, Math.Min(w - 1, k))];
-                for (int i = 0; i < w; i++)
+                int i = 0, open = Math.Min(rad, w), close = Math.Max(open, w - rad - 1); // no meio não há borda para conferir
+                for (; i < open; i++)
                 {
                     d[i] = sum * part;
-                    int next = i + rad + 1, last = i - rad;
-                    sum += a[next < w ? next : w - 1] - a[last > 0 ? last : 0];
+                    sum += a[Math.Min(i + rad + 1, w - 1)] - a[0];
+                }
+                for (; i < close; i++)
+                {
+                    d[i] = sum * part;
+                    sum += a[i + rad + 1] - a[i - rad];
+                }
+                for (; i < w; i++)
+                {
+                    d[i] = sum * part;
+                    sum += a[w - 1] - a[Math.Max(0, i - rad)];
                 }
             }
     }

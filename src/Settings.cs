@@ -12,6 +12,8 @@ class Settings
     public bool ShowTitle = false;
     public bool ShowCpu = true;
     public bool ShowGpu = true;
+    public bool ShowGpuTemp = true;
+    public bool ShowCpuTemp = false; // precisa do sensor (ver CpuSensor)
     public bool ShowVram = false;
     public bool ShowRam = true;
     public bool ShowDisks = true;
@@ -29,6 +31,7 @@ class Settings
     public double Saturation = 1.2;
     public double Noise = 0.01;      // granulado
     public double Radius = 26;       // cantos
+    public bool Shine = false;       // estilo Brilhante: reflexo em cima e embaixo, contorno escuro nos lados
     public string TintColor = "#1E2030";
 
     // Aparência
@@ -43,9 +46,15 @@ class Settings
     public double Interval = 2;      // segundos
     public bool Locked = false;
     public bool StartWithWindows = true;
+    public bool ShowTray = true;     // ícone perto do relógio
     public bool Mirror = false;      // mostra uma cópia em cada um dos outros monitores
     public double X = double.NaN;
     public double Y = double.NaN;
+    public string Spot = "";         // lugar pronto na tela (ver Spots); vazio = onde foi solto
+
+    // Tamanho em uso: o escolhido ou, na tela cheia, o que Spots.Fit calculou. Não é gravado.
+    public double Zoom { get; set; }
+    public double Size { get { return Zoom > 0 ? Zoom : Scale; } }
 
     static readonly string IniPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "settings.ini");
 
@@ -54,10 +63,17 @@ class Settings
         return typeof(Settings).GetFields(BindingFlags.Public | BindingFlags.Instance);
     }
 
-    public static Settings Load()
+    public static Settings Load() { return TryLoad() ?? new Settings(); }
+
+    // Devolve null se o arquivo existe mas não deu para ler: quem chama não pode confundir isso com "tudo no padrão".
+    public static Settings TryLoad()
     {
         var s = new Settings();
-        if (File.Exists(IniPath)) Exclusive(() => Retry(() => { foreach (var line in File.ReadAllLines(IniPath)) s.Set(line); }));
+        string[] lines = null;
+        bool read = true;
+        Exclusive(() => { if (File.Exists(IniPath)) read = Retry(() => lines = File.ReadAllLines(IniPath)); });
+        if (!read) return null;
+        if (lines != null) foreach (var line in lines) s.Set(line);
         s.Clean();
         return s;
     }
@@ -80,6 +96,7 @@ class Settings
         Interval = Fit(Interval, 1, 30, d.Interval);
         X = Fit(X, -100000, 100000, double.NaN);
         Y = Fit(Y, -100000, 100000, double.NaN);
+        if (Array.IndexOf(Spots.Names, Spot) < 0) Spot = "";
         if (Rgb(TintColor, -1) < 0) TintColor = d.TintColor;
         if (Rgb(Accent, -1) < 0) Accent = d.Accent;
         if (TextMode != "light" && TextMode != "dark") TextMode = d.TextMode;
@@ -122,15 +139,15 @@ class Settings
     }
 
     // O widget é dono da posição e a janela de ajustes é dona do resto: um nunca apaga o que o outro gravou.
-    public static void SavePlace(int x, int y)
+    public static void SavePlace(int x, int y, string spot)
     {
-        Exclusive(() => { var s = Load(); s.X = x; s.Y = y; s.Save(); });
+        Exclusive(() => { var s = TryLoad(); if (s == null) return; s.X = x; s.Y = y; s.Spot = spot; s.Save(); });
     }
 
     public bool SaveAllButPlace()
     {
         bool done = false;
-        Exclusive(() => { var now = Load(); X = now.X; Y = now.Y; done = Save(); });
+        Exclusive(() => { var now = TryLoad(); if (now == null) return; X = now.X; Y = now.Y; Spot = now.Spot; done = Save(); });
         return done;
     }
 
@@ -154,7 +171,7 @@ class Settings
         {
             try { action(); return true; }
             catch (IOException) { Thread.Sleep(15); }
-            catch (UnauthorizedAccessException) { return false; }
+            catch (UnauthorizedAccessException) { Thread.Sleep(15); }
         }
         return false;
     }
@@ -169,7 +186,7 @@ class Settings
     // Volta tudo ao padrão, menos a posição na tela.
     public void Reset()
     {
-        var d = new Settings { X = X, Y = Y };
+        var d = new Settings { X = X, Y = Y, Spot = Spot };
         foreach (var f in Fields()) f.SetValue(this, f.GetValue(d));
     }
 }

@@ -14,6 +14,7 @@ static class Program
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int RegisterWindowMessage(string name);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string cls, string title);
     [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, int msg, IntPtr w, IntPtr l);
+    [DllImport("user32.dll")] static extern IntPtr SendMessageTimeout(IntPtr h, int msg, IntPtr w, IntPtr l, int flags, int wait, out IntPtr result);
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
     [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
     [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int command);
@@ -26,6 +27,18 @@ static class Program
 
     // Mensagem que leva o widget para outro ponto da tela (x, y).
     public static readonly int MoveMessage = RegisterWindowMessage("Lume.Move");
+
+    // Mensagem que põe o widget num lugar pronto (número em Spots.Names) e responde em qual ele está. AskSpot só pergunta.
+    public static readonly int SpotMessage = RegisterWindowMessage("Lume.Spot");
+    public const int AskSpot = 99;
+
+    // Lugar pronto em que o widget ficou; -1 se ele não estiver aberto ou não responder.
+    public static int WidgetSpot(int index)
+    {
+        IntPtr h = FindWindow(null, WidgetForm.WindowTitle), result;
+        if (h == IntPtr.Zero || SendMessageTimeout(h, SpotMessage, new IntPtr(index), IntPtr.Zero, 2, 1000, out result) == IntPtr.Zero) return -1;
+        return result.ToInt32();
+    }
 
     public static void NotifyWidget()
     {
@@ -67,12 +80,15 @@ static class Program
     }
 
     // Uso normal: sem argumentos. --settings abre só a janela de configurações.
-    // Prévia: --png arquivo.png [Nome=valor ...]   ou   --settings-png arquivo.png [largura] [light|dark]
+    // Prévia: --png arquivo.png [Nome=valor ...]   ou   --settings-png arquivo.png [largura] [light|dark] [pos|con|apa|ger|sob]
     [STAThread]
     static void Main(string[] args)
     {
         string mode = args.Length > 0 ? args[0] : "";
         if (mode.EndsWith("png") && (args.Length < 2 || !Directory.Exists(Path.GetDirectoryName(Path.GetFullPath(args[1]))))) { Environment.ExitCode = 2; return; }
+        if (mode == "--cpu-sensor") { Environment.ExitCode = CpuSensor.Publish(); return; }
+        if (mode == "--cpu-on") { Environment.ExitCode = CpuSensor.Install(); return; }
+        if (mode == "--cpu-off") { Environment.ExitCode = CpuSensor.Uninstall(); return; }
         var s = Settings.Load();
         if (mode == "--settings" || mode == "--settings-png") RunSettings(s, args.Length > 1 ? args : null);
         else RunWidget(s, mode == "--png" ? args : null);
@@ -114,7 +130,7 @@ static class Program
     {
         if (preview != null)
         {
-            new SettingsWindow(s, preview.Length > 3 ? preview[3] : null).SavePng(preview[1], preview.Length > 2 ? double.Parse(preview[2]) : 1240);
+            new SettingsWindow(s, preview.Length > 3 ? preview[3] : null, preview.Length > 4 ? preview[4] : null).SavePng(preview[1], preview.Length > 2 ? double.Parse(preview[2]) : 1240);
             return;
         }
         bool first;
@@ -124,14 +140,10 @@ static class Program
             else
             {
                 // Já está aberta: traz para a frente, restaurando se estiver minimizada.
-                // Procura pelo processo, e não só pelo título: uma pasta chamada "Lume" teria o mesmo título.
-                foreach (var p in Process.GetProcessesByName(Process.GetCurrentProcess().ProcessName))
-                {
-                    if (p.MainWindowTitle != SettingsWindow.WindowTitle) continue;
-                    IntPtr h = p.MainWindowHandle;
-                    if (IsIconic(h)) ShowWindow(h, 9);
-                    SetForegroundWindow(h);
-                }
+                IntPtr h = FindWindow(null, SettingsWindow.WindowTitle);
+                if (h == IntPtr.Zero) return;
+                if (IsIconic(h)) ShowWindow(h, 9);
+                SetForegroundWindow(h);
             }
         }
     }

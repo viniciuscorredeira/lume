@@ -145,6 +145,7 @@ class MirrorForm : LayeredForm
         if (e.Button != MouseButtons.Left) return;
         if (e.Clicks == 2) { dragging = false; WidgetForm.OpenSettings(); return; }
         dragging = !main.Locked;
+        main.Warm();
         grab = e.Location;
     }
 
@@ -152,9 +153,14 @@ class MirrorForm : LayeredForm
     {
         base.OnMouseMove(e);
         if (!dragging) return;
+        if (!Capture) { dragging = false; return; } // o Windows tirou o mouse no meio do arraste
+        Pace.Wait();
         var p = Cursor.Position;
         p.Offset(-grab.X, -grab.Y);
-        if (p != place) main.MoveFrom(Area, p);
+        if (p == place || !main.Unpin(ref grab, p, place)) return;
+        p = Cursor.Position;
+        p.Offset(-grab.X, -grab.Y);
+        main.MoveFrom(Area, p);
     }
 
     protected override void OnMouseUp(MouseEventArgs e)

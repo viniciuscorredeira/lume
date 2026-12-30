@@ -6,6 +6,7 @@ using System.Drawing.Imaging;
 using System.IO;
 using System.Runtime;
 using System.Runtime.InteropServices;
+using System.Threading;
 
 // Reproduz o papel de parede de todos os monitores na memória, para o vidro ter o que refratar.
 class Wallpaper
@@ -33,11 +34,14 @@ class Wallpaper
     static readonly string Transcoded = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), @"Microsoft\Windows\Themes\TranscodedWallpaper");
 
+    readonly object gate = new object();
     string signature = "";
     List<Screen> screens = new List<Screen>();
     int position = 4;
     uint color;
-    int[] pixels; // so existe enquanto o vidro esta sendo redesenhado
+    // Só existe enquanto o vidro está sendo redesenhado. Fica fora da memória do .NET: ao soltar, volta para o Windows na hora.
+    Bitmap picture;
+    BitmapData pixels;
     Rectangle bounds = new Rectangle(0, 0, 1, 1);
 
     // Recarrega só se o papel de parede ou os monitores mudaram. Devolve true se mudou.
@@ -68,19 +72,40 @@ class Wallpaper
         foreach (var s in found) sig += "|" + s.Area + s.File + Stamp(s.File);
         sig += Stamp(Transcoded);
         if (sig == signature) return false;
-        signature = sig;
-        screens = found;
-        pixels = null;
+        lock (gate)
+        {
+            signature = sig;
+            screens = found;
+            Drop();
+        }
         return true;
     }
 
     // Devolve a memoria da copia do papel de parede; ela e refeita quando o vidro precisar.
     public void Release()
     {
-        if (pixels == null) return;
-        pixels = null;
+        if (!Monitor.TryEnter(gate)) return; // está sendo carregado
+        try
+        {
+            if (pixels == null) return;
+            Drop();
+        }
+        finally { Monitor.Exit(gate); }
         GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
         GC.Collect();
+    }
+
+    void Drop()
+    {
+        if (picture != null) { picture.UnlockBits(pixels); picture.Dispose(); }
+        picture = null;
+        pixels = null;
+    }
+
+    // Carrega fora da linha da janela, para o primeiro quadro do arraste já encontrar tudo pronto.
+    public void Warm()
+    {
+        if (pixels == null) ThreadPool.QueueUserWorkItem(o => { lock (gate) if (pixels == null) Load(); });
     }
 
     static string Stamp(string file)
@@ -90,38 +115,32 @@ class Wallpaper
 
     void Load()
     {
-        if (screens.Count == 0) { pixels = new[] { 0x202030 }; bounds = new Rectangle(0, 0, 1, 1); return; }
-        Rectangle all = screens[0].Area;
+        Rectangle all = screens.Count == 0 ? new Rectangle(0, 0, 1, 1) : screens[0].Area;
         foreach (var s in screens) all = Rectangle.Union(all, s.Area);
-        using (var bmp = new Bitmap(all.Width, all.Height, PixelFormat.Format32bppRgb))
+        var bmp = new Bitmap(all.Width, all.Height, PixelFormat.Format32bppRgb);
+        using (var g = Graphics.FromImage(bmp))
         {
-            using (var g = Graphics.FromImage(bmp))
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+            g.Clear(Color.FromArgb((int)(color & 255), (int)(color >> 8 & 255), (int)(color >> 16 & 255)));
+            foreach (var s in screens)
             {
-                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-                g.Clear(Color.FromArgb((int)(color & 255), (int)(color >> 8 & 255), (int)(color >> 16 & 255)));
-                foreach (var s in screens)
+                if (s.File.Length == 0) continue; // cor sólida
+                using (var img = Open(s.File))
                 {
-                    if (s.File.Length == 0) continue; // cor sólida
-                    using (var img = Open(s.File))
-                    {
-                        if (img == null) continue;
-                        Rectangle local = s.Area, frame = position == 5 ? all : s.Area; // 5 = estender por todos os monitores
-                        local.Offset(-all.X, -all.Y);
-                        frame.Offset(-all.X, -all.Y);
-                        g.SetClip(local);
-                        g.DrawImage(img, Fit(img.Size, frame, position));
-                        g.ResetClip();
-                    }
+                    if (img == null) continue;
+                    Rectangle local = s.Area, frame = position == 5 ? all : s.Area; // 5 = estender por todos os monitores
+                    local.Offset(-all.X, -all.Y);
+                    frame.Offset(-all.X, -all.Y);
+                    g.SetClip(local);
+                    g.DrawImage(img, Fit(img.Size, frame, position));
+                    g.ResetClip();
                 }
             }
-            var data = bmp.LockBits(new Rectangle(0, 0, all.Width, all.Height), ImageLockMode.ReadOnly, PixelFormat.Format32bppRgb);
-            var buf = new int[all.Width * all.Height];
-            Marshal.Copy(data.Scan0, buf, 0, buf.Length);
-            bmp.UnlockBits(data);
-            pixels = buf;
-            bounds = all;
         }
+        bounds = all;
+        picture = bmp;
+        pixels = bmp.LockBits(new Rectangle(0, 0, all.Width, all.Height), ImageLockMode.ReadOnly, PixelFormat.Format32bppRgb);
     }
 
     static Image Open(string file)
@@ -156,17 +175,28 @@ class Wallpaper
         return px;
     }
 
-    public void Copy(int x, int y, int w, int h, float[] r, float[] g, float[] b)
+    public unsafe void Copy(int x, int y, int w, int h, float[] r, float[] g, float[] b)
     {
-        lock (screens) if (pixels == null) Load(); // duas telas podem ser desenhadas ao mesmo tempo
-        for (int j = 0; j < h; j++)
+        BitmapData pixels;
+        Rectangle bounds;
+        lock (gate) // duas telas podem ser desenhadas ao mesmo tempo
         {
-            int sy = Math.Max(0, Math.Min(bounds.Height - 1, y + j - bounds.Y)) * bounds.Width;
-            for (int i = 0; i < w; i++)
-            {
-                int p = pixels[sy + Math.Max(0, Math.Min(bounds.Width - 1, x + i - bounds.X))], k = j * w + i;
-                r[k] = p >> 16 & 255; g[k] = p >> 8 & 255; b[k] = p & 255;
-            }
+            if (this.pixels == null) Load();
+            pixels = this.pixels;
+            bounds = this.bounds;
         }
+        int* all = (int*)pixels.Scan0;
+        fixed (float* pr = r, pg = g, pb = b)
+            for (int j = 0; j < h; j++)
+            {
+                int* row = all + Math.Max(0, Math.Min(bounds.Height - 1, y + j - bounds.Y)) * bounds.Width;
+                int left = x - bounds.X, edge = bounds.Width - 1, k = j * w;
+                bool inside = left >= 0 && left + w <= bounds.Width; // fora das telas, repete a borda
+                for (int i = 0; i < w; i++, k++)
+                {
+                    int at = left + i, p = row[inside ? at : at < 0 ? 0 : at > edge ? edge : at];
+                    pr[k] = p >> 16 & 255; pg[k] = p >> 8 & 255; pb[k] = p & 255;
+                }
+            }
     }
 }

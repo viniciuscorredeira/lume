@@ -43,6 +43,7 @@ class Metrics : IDisposable
     double cpu;
     Metric net;
     DateTime netTime;
+    readonly GpuTemp gpuTemp = new GpuTemp();
     IntPtr gpuQuery, gpuEngines, gpuMemory;
     readonly double vramTotal = VramTotal();
 
@@ -74,14 +75,15 @@ class Metrics : IDisposable
     {
         if (gpuQuery != IntPtr.Zero) PdhCloseQuery(gpuQuery);
         gpuQuery = IntPtr.Zero;
+        gpuTemp.Dispose();
     }
 
     public List<Metric> Read(Settings s)
     {
         var list = new List<Metric>();
-        if (s.ShowCpu) list.Add(Percent("cpu", "CPU", Cpu(), null));
+        Load(list, s.ShowCpu, "cpu", "CPU", Cpu, s.ShowCpuTemp ? CpuTemp.Read() : 0);
         if ((s.ShowGpu || s.ShowVram) && Due(ref gpuTime)) PdhCollectQueryData(gpuQuery);
-        if (s.ShowGpu) list.Add(Percent("gpu", "GPU", Gpu(), null));
+        Load(list, s.ShowGpu, "gpu", "GPU", Gpu, s.ShowGpuTemp ? gpuTemp.Read() : 0);
         if (s.ShowVram) list.Add(Vram());
         if (s.ShowRam) list.Add(Ram());
         if (s.ShowDisks) Disks(list);
@@ -92,6 +94,19 @@ class Metrics : IDisposable
             list.Add(new Metric { Key = "up", Name = "Tempo ligado", Value = (t.Days > 0 ? t.Days + " d " : "") + t.Hours + " h " + t.Minutes + " min" });
         }
         return list;
+    }
+
+    // Uso e temperatura na mesma linha. Sem leitura de temperatura, ela não aparece.
+    static void Load(List<Metric> list, bool use, string key, string name, Func<double> read, double heat)
+    {
+        string degrees = heat > 0 ? heat.ToString("0", Br) + " °C" : null;
+        if (use)
+        {
+            var m = Percent(key, name, read(), null);
+            if (degrees != null) m.Value = degrees + "  ·  " + m.Value;
+            list.Add(m);
+        }
+        else if (degrees != null) list.Add(new Metric { Key = key + "temp", Name = name, Value = degrees });
     }
 
     static Metric Percent(string key, string name, double f, string detail)

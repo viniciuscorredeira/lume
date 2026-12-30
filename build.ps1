@@ -7,8 +7,9 @@ $fw  = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319"
     /r:System.Drawing.dll /r:System.Windows.Forms.dll `
     "/win32icon:$PSScriptRoot\src\Lume.ico" `
     "/resource:$PSScriptRoot\src\Theme.xaml,Theme.xaml" `
+    "/resource:$PSScriptRoot\src\AMDFamily17.bin,AMDFamily17.bin" "/resource:$PSScriptRoot\src\IntelMSR.bin,IntelMSR.bin" `
     "$PSScriptRoot\src\*.cs"
 $code = $LASTEXITCODE
-# Coleta de lixo sem thread extra: menos memoria num programa que quase nao aloca.
-'<configuration><runtime><gcConcurrent enabled="false"/></runtime></configuration>' | Set-Content "$Out\Lume.exe.config" -Encoding ascii
+# Coleta de lixo sem thread extra e com area de objetos novos de 1 MB (0x100000): menos memoria num programa que quase nao aloca.
+'<configuration><runtime><gcConcurrent enabled="false"/><GCgen0size enabled="100000"/></runtime></configuration>' | Set-Content "$Out\Lume.exe.config" -Encoding ascii
 exit $code

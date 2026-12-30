@@ -5,6 +5,7 @@ using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Drawing.Text;
 using System.Runtime.InteropServices;
+using System.Windows.Forms;
 
 // Desenha o widget: vidro, textos e barras. É usado pelo widget e pela prévia dos ajustes, então os dois são idênticos.
 // As medidas estão em "em" (14 px x tamanho x DPI), como no projeto de design.
@@ -15,22 +16,30 @@ class Renderer : IDisposable
     readonly Settings s;
     readonly double dpi;
     readonly float em;
+    readonly bool crisp;  // letra pequena: encaixada nos pixels da tela
+    readonly TextRenderingHint hint;
     readonly Font bold, detail, title;
     readonly StringFormat format = new StringFormat(StringFormat.GenericTypographic) { FormatFlags = StringFormatFlags.NoWrap, Trimming = StringTrimming.EllipsisCharacter };
     readonly Bitmap ruler = new Bitmap(1, 1);
     readonly Graphics measure;
     Bitmap glass;
     Rectangle glassArea;
+    Glass.Room room;       // memória do vidro; Rest devolve
     float[] shadowNear, shadowFar, shadowTmp;
+    List<Metric> shadowOf; // de quais números é a sombra pronta
+    Size shadowSize;
     bool dark;
 
     public Renderer(Settings settings, double dpi)
     {
         s = settings;
         this.dpi = dpi;
-        em = (float)(14 * s.Scale * dpi);
+        em = (float)(14 * s.Size * dpi);
+        crisp = em <= 28; // acima disso a letra já é nítida, e o encaixe deixaria degraus nas curvas
+        bool clearType = SystemInformation.IsFontSmoothingEnabled && SystemInformation.FontSmoothingType == 2;
+        hint = !crisp ? TextRenderingHint.AntiAlias : clearType ? TextRenderingHint.ClearTypeGridFit : TextRenderingHint.AntiAliasGridFit;
         measure = Graphics.FromImage(ruler);
-        measure.TextRenderingHint = TextRenderingHint.AntiAlias;
+        measure.TextRenderingHint = hint;
         bold = new Font("Segoe UI Semibold", em, FontStyle.Regular, GraphicsUnit.Pixel);
         detail = new Font("Segoe UI", em * 0.82f, FontStyle.Regular, GraphicsUnit.Pixel);
         title = new Font("Segoe UI", em * 1.15f, FontStyle.Bold, GraphicsUnit.Pixel);
@@ -47,11 +56,14 @@ class Renderer : IDisposable
         if (glass != null) glass.Dispose();
     }
 
+    // O widget parou: devolve a memória que só serve para redesenhar o vidro.
+    public void Rest() { room = null; }
+
     bool HasDetail(Metric m) { return s.ShowDetails && m.Detail != null; }
 
     float TextWidth(string value, Font font) { return measure.MeasureString(value, font, PointF.Empty, format).Width; }
 
-    float Inner { get { return (float)(s.Width * s.Scale * dpi) - PadX * em * 2; } }
+    float Inner { get { return (float)(s.Width * s.Size * dpi) - PadX * em * 2; } }
 
     // Linhas sem barra (rede, tempo ligado) passam o valor para a linha de baixo quando não cabem na largura.
     bool Wraps(Metric m)
@@ -73,7 +85,7 @@ class Renderer : IDisposable
         if (data.Count == 0) { h += Label; rows++; }
         foreach (var m in data) { h += RowHeight(m); rows++; }
         h += Math.Max(0, rows - 1) * RowGap;
-        return new Size((int)Math.Round(s.Width * s.Scale * dpi), (int)Math.Round(h * em));
+        return new Size((int)Math.Round(s.Width * s.Size * dpi), (int)Math.Round(h * em));
     }
 
     // at = posição do vidro sobre o fundo. newGlass força recalcular o vidro mesmo que a área seja a mesma.
@@ -83,7 +95,8 @@ class Renderer : IDisposable
         if (newGlass || glass == null || area != glassArea)
         {
             double lum;
-            int[] px = Glass.Render(back, area.X, area.Y, area.Width, area.Height, dpi, s, out lum);
+            if (room == null) room = new Glass.Room();
+            int[] px = Glass.Render(back, area.X, area.Y, area.Width, area.Height, dpi, s, room, out lum);
             if (glass != null) glass.Dispose();
             glass = ToBitmap(px, area.Width, area.Height);
             glassArea = area;
@@ -100,7 +113,7 @@ class Renderer : IDisposable
     public Bitmap Shadow(Size size, out int margin)
     {
         margin = (int)Math.Ceiling(62 * dpi);
-        double rad = Math.Min(s.Radius * s.Scale * dpi, Math.Min(size.Width, size.Height) / 2.0);
+        double rad = Math.Min(s.Radius * s.Size * dpi, Math.Min(size.Width, size.Height) / 2.0);
         return ToBitmap(Glass.Shadow(size.Width, size.Height, margin, rad, dpi), size.Width + margin * 2, size.Height + margin * 2);
     }
 
@@ -113,10 +126,29 @@ class Renderer : IDisposable
         return bmp;
     }
 
-    // Halo escuro atrás do texto claro, para continuar legível sobre nuvens e outras áreas claras.
+    // Contorno escuro atrás do texto claro, para continuar legível sobre nuvens e outras áreas claras.
     unsafe void TextShadow(Bitmap bmp, List<Metric> data)
     {
-        int w = bmp.Width, h = bmp.Height, n = w * h, drop = Math.Max(1, (int)Math.Round(dpi));
+        // No arraste os números são os mesmos, então a sombra também: só ela pronta (shadowNear) é aplicada.
+        if (data != shadowOf || bmp.Size != shadowSize) MakeTextShadow(bmp.Width, bmp.Height, data);
+        int n = bmp.Width * bmp.Height;
+        var d = bmp.LockBits(new Rectangle(Point.Empty, bmp.Size), ImageLockMode.ReadWrite, PixelFormat.Format32bppPArgb);
+        byte* q = (byte*)d.Scan0;
+        for (int i = 0; i < n; i++, q += 4)
+        {
+            float a = shadowNear[i];
+            if (a < 0.004f) continue;
+            float cover = q[3] / 255f, keep = 1 - a;
+            q[0] = (byte)(q[0] * keep + 40 * a * cover);
+            q[1] = (byte)(q[1] * keep + 10 * a * cover);
+            q[2] = (byte)(q[2] * keep + 6 * a * cover);
+        }
+        bmp.UnlockBits(d);
+    }
+
+    unsafe void MakeTextShadow(int w, int h, List<Metric> data)
+    {
+        int n = w * h, drop = Math.Max(1, (int)Math.Round(dpi));
         if (shadowNear == null || shadowNear.Length != n) { shadowNear = new float[n]; shadowFar = new float[n]; shadowTmp = new float[n]; }
         var all = new Rectangle(0, 0, w, h);
         using (var mask = new Bitmap(w, h, PixelFormat.Format32bppPArgb))
@@ -127,30 +159,26 @@ class Renderer : IDisposable
             for (int i = 0; i < n; i++) shadowNear[i] = shadowFar[i] = p[i * 4 + 3] / 255f;
             mask.UnlockBits(m);
         }
-        Glass.Blur(shadowNear, w, h, dpi, shadowTmp);
-        Glass.Blur(shadowFar, w, h, 3 * dpi, shadowTmp);
-        var d = bmp.LockBits(all, ImageLockMode.ReadWrite, PixelFormat.Format32bppPArgb);
-        byte* q = (byte*)d.Scan0;
-        for (int i = 0; i < n; i++)
+        if (crisp) Outline(shadowNear, w, h, shadowTmp);
+        else Glass.Blur(shadowNear, w, h, dpi, shadowTmp);
+        Glass.Blur(shadowFar, w, h, 2.5 * dpi, shadowTmp);
+        for (int i = n - 1; i >= 0; i--)
         {
             float far = i >= drop * w ? shadowFar[i - drop * w] : 0;
-            float a = 1 - (1 - shadowNear[i] * 0.55f) * (1 - far * 0.55f), cover = q[i * 4 + 3] / 255f;
-            if (a < 0.004f) continue;
-            q[i * 4] = (byte)(q[i * 4] * (1 - a) + 40 * a * cover);
-            q[i * 4 + 1] = (byte)(q[i * 4 + 1] * (1 - a) + 10 * a * cover);
-            q[i * 4 + 2] = (byte)(q[i * 4 + 2] * (1 - a) + 6 * a * cover);
+            shadowNear[i] = 1 - (1 - shadowNear[i] * 0.55f) * (1 - far * 0.40f);
         }
-        bmp.UnlockBits(d);
+        shadowOf = data;
+        shadowSize = new Size(w, h);
     }
 
     void Draw(Graphics g, List<Metric> data, Color ink, bool bars)
     {
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.PixelOffsetMode = PixelOffsetMode.Half;
-        g.TextRenderingHint = TextRenderingHint.AntiAlias;
+        g.TextRenderingHint = bars || !crisp ? hint : TextRenderingHint.AntiAliasGridFit; // o ClearType precisa de fundo opaco, e a máscara da sombra não tem
         float x = PadX * em, y = PadY * em, w = Inner;
         using (var text = new SolidBrush(ink))
-        using (var soft = new SolidBrush(Color.FromArgb(215, ink)))
+        using (var soft = new SolidBrush(Color.FromArgb(238, ink)))
         using (var track = new SolidBrush(dark ? Color.FromArgb(46, 0, 0, 0) : Color.FromArgb(107, 6, 10, 40)))
         {
             if (s.ShowTitle) { Text(g, Metrics.PcName, title, text, x, y, w, Title); y += (Title + RowGap) * em; }
@@ -165,7 +193,7 @@ class Renderer : IDisposable
                 }
                 else
                 {
-                    Text(g, m.Value, bold, text, x + w - vw, y, vw + 2, Label);
+                    Text(g, m.Value, bold, text, x + w - vw, y, vw, Label, true);
                     Text(g, m.Name, bold, text, x, y, w - vw - em * 0.5f, Label);
                 }
                 row += Label * em;
@@ -188,10 +216,30 @@ class Renderer : IDisposable
     }
 
     // Centraliza a linha de texto na altura pedida (em "em").
-    void Text(Graphics g, string value, Font font, Brush brush, float x, float y, float w, float line)
+    void Text(Graphics g, string value, Font font, Brush brush, float x, float y, float w, float line, bool toRight = false)
     {
-        float h = font.GetHeight(g);
-        g.DrawString(value, font, brush, new RectangleF(x, y + (line * em - h) / 2, w, h + 1), format);
+        float h = font.GetHeight(g), top = y + (line * em - h) / 2;
+        if (!crisp) { g.DrawString(value, font, brush, new RectangleF(x, top, w + 2, h + 1), format); return; }
+        // Começa num pixel inteiro: em posição quebrada, a borda da letra se espalha por dois pixels.
+        g.PixelOffsetMode = PixelOffsetMode.Default;
+        float left = (float)Math.Round(x), right = (float)Math.Round(x + w) + (toRight ? 0 : 1);
+        format.Alignment = toRight ? StringAlignment.Far : StringAlignment.Near;
+        if (toRight) left -= 4;
+        g.DrawString(value, font, brush, new RectangleF(left, (float)Math.Round(top), right - left, h + 1), format);
+        format.Alignment = StringAlignment.Near;
+        g.PixelOffsetMode = PixelOffsetMode.Half;
+    }
+
+    // Aumenta a máscara em um pixel, sem espalhar.
+    static void Outline(float[] c, int w, int h, float[] old)
+    {
+        Array.Copy(c, old, c.Length);
+        for (int y = 1; y < h - 1; y++)
+            for (int x = 1; x < w - 1; x++)
+            {
+                int i = y * w + x;
+                c[i] = Math.Max(old[i], 0.6f * Math.Max(Math.Max(old[i - 1], old[i + 1]), Math.Max(old[i - w], old[i + w])));
+            }
     }
 
     static void Pill(Graphics g, Brush b, float x, float y, float w, float h)

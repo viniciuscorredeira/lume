@@ -11,7 +11,7 @@
 
 O Lume mostra o uso e a temperatura das peças do PC sem abrir nenhuma janela. O vidro desfoca e distorce o seu próprio papel de parede, e o widget fica atrás dos programas, sem atrapalhar.
 
-É gratuito, de código aberto e leve: menos de 300 KB no disco e cerca de 12 MB de memória.
+É gratuito, de código aberto e leve: cerca de 300 KB no disco e cerca de 12 MB de memória.
 
 ## O que ele mostra
 
@@ -105,14 +105,16 @@ Para desfazer, use **Remover** em Ajustes > Geral. O PawnIO continua no PC, porq
 |---|---|---|
 | Processador, com o widget parado | menos de 0,1% | menos de 0,1% |
 | Memória, com o widget parado | 12 MB | 13 MB |
-| Tempo para desenhar cada quadro ao arrastar | 3,9 ms | 5,3 ms |
+| Tempo para desenhar cada quadro ao arrastar | 3,3 ms | 4,3 ms |
+
+Quando ninguém vê o widget, ele quase para: com o PC bloqueado ou a tela desligada, não lê nada, e coberto por uma janela, lê só a cada 30 segundos.
 
 A janela de ajustes é separada: usa cerca de 100 MB enquanto está aberta e devolve tudo ao fechar.
 
 <details>
 <summary>Como foi medido</summary>
 
-Versão 1.1.0, em dezembro de 2026, com as opções padrão: tamanho 100% e atualização a cada 2 segundos. Com 2 monitores, o widget aparece nos dois.
+Versão 1.1.1, em dezembro de 2026, com as opções padrão: tamanho 100% e atualização a cada 2 segundos. Com 2 monitores, o widget aparece nos dois.
 
 O PC tem Ryzen 5 5600, Radeon RX 7600, 32 GB de memória, Windows 11 Pro e monitores Full HD. A memória é a que o Gerenciador de Tarefas mostra, e o uso é a parte do processador inteiro. O arraste foi simulado, e o tempo é a mediana. Widgets maiores levam mais tempo, e em outro PC os números mudam.
 

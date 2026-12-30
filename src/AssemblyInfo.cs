@@ -4,5 +4,5 @@ using System.Reflection;
 [assembly: AssemblyTitle("Lume")]
 [assembly: AssemblyProduct("Lume")]
 [assembly: AssemblyDescription("Widget de desempenho do PC em vidro líquido")]
-[assembly: AssemblyVersion("1.1.0.0")]
-[assembly: AssemblyFileVersion("1.1.0.0")]
+[assembly: AssemblyVersion("1.1.1.0")]
+[assembly: AssemblyFileVersion("1.1.1.0")]

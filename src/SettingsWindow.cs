@@ -27,10 +27,6 @@ partial class SettingsWindow : Window
 {
     public const string WindowTitle = "Ajustes do Lume";
     const string Site = "https://github.com/viniciuscorredeira/lume";
-    [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int attribute, ref int value, int size);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr LoadImage(IntPtr module, IntPtr name, int type, int w, int h, int flags);
-    [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr icon);
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr GetModuleHandle(string name);
 
     readonly Settings s;
     readonly Metrics metrics = new Metrics();
@@ -126,14 +122,7 @@ partial class SettingsWindow : Window
         TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
         UseLayoutRounding = true;
 
-        using (var file = Assembly.GetExecutingAssembly().GetManifestResourceStream("Theme.xaml"))
-        using (var reader = new StreamReader(file))
-        {
-            string xaml = reader.ReadToEnd();
-            // Respeita o "Efeitos de animação" desligado no Windows.
-            if (!SystemParameters.ClientAreaAnimation) xaml = System.Text.RegularExpressions.Regex.Replace(xaml, "Duration=\"[^\"]*\"", "Duration=\"0:0:0\"");
-            Resources = (ResourceDictionary)XamlReader.Parse(xaml);
-        }
+        Resources = Palette.Controls();
 
         using (var g = D.Graphics.FromHwnd(IntPtr.Zero)) dpi = g.DpiX / 96.0;
         ApplyTheme();
@@ -194,36 +183,11 @@ partial class SettingsWindow : Window
     void ApplyTheme()
     {
         string theme = forcedTheme ?? s.Theme;
-        object system = Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme", 1);
-        light = theme == "auto" ? !(system is int) || (int)system != 0 : theme == "light";
-        Set("Page", light ? "#FAFAFA" : "#171717");
-        Set("Card", light ? "#FFFFFF" : "#262626");
-        Set("In", light ? "#FFFFFF" : "#171717");
-        Set("Line", light ? "#E5E5E5" : "#383838");
-        Set("Hi", light ? "#171717" : "#FAFAFA");
-        Set("Tx", light ? "#262626" : "#E5E5E5");
-        Set("Tx2", light ? "#6B6B6B" : "#A3A3A3");
-        Set("Blue", "#066FD1");
-        Set("Link", light ? "#066FD1" : "#6AA9E3");
-        Set("Soft", light ? "#12066FD1" : "#26066FD1");
-        Set("Off", light ? "#B8B8B8" : "#525252");
-        Set("Hover", light ? "#0A000000" : "#0AFFFFFF");
-        SetResourceReference(ForegroundProperty, "Tx");
-        SetResourceReference(BackgroundProperty, "Page");
-
-        IntPtr h = new WindowInteropHelper(this).Handle;
-        int dark = light ? 0 : 1;
-        if (h != IntPtr.Zero) DwmSetWindowAttribute(h, 20, ref dark, 4); // barra de título escura ou clara
+        light = theme == "auto" ? Palette.SystemLight() : theme == "light";
+        Palette.Paint(this, light);
     }
 
-    static SolidColorBrush Solid(string color)
-    {
-        var b = new SolidColorBrush((Color)ColorConverter.ConvertFromString(color));
-        b.Freeze();
-        return b;
-    }
-
-    void Set(string key, string color) { Resources[key] = Solid(color); }
+    static SolidColorBrush Solid(string color) { return Palette.Solid(color); }
 
     static T Themed<T>(T element, DependencyProperty property, string key) where T : FrameworkElement
     {
@@ -570,17 +534,7 @@ partial class SettingsWindow : Window
         return new Viewbox { Width = side, Height = side, Child = content, VerticalAlignment = VerticalAlignment.Center };
     }
 
-    // O ícone do próprio programa, sem precisar de outro arquivo.
-    static Image Logo(double side)
-    {
-        var image = new Image { Width = side, Height = side };
-        RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
-        IntPtr icon = LoadImage(GetModuleHandle(null), new IntPtr(32512), 1, 128, 128, 0);
-        if (icon == IntPtr.Zero) return image;
-        image.Source = Imaging.CreateBitmapSourceFromHIcon(icon, Int32Rect.Empty, null);
-        DestroyIcon(icon);
-        return image;
-    }
+    static Image Logo(double side) { return Palette.Logo(side); }
 
     static TextBlock Small(string text)
     {

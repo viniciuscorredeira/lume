@@ -2,7 +2,7 @@
 <h1 align="center">Lume</h1>
 <p align="center">Veja como está o seu PC num widget de vidro, direto na área de trabalho do Windows.</p>
 <p align="center">
-  <a href="https://github.com/viniciuscorredeira/lume/releases/latest"><b>Baixar a versão mais recente</b></a>
+  <a href="https://github.com/viniciuscorredeira/lume/releases/latest/download/Instalar-Lume.exe"><b>Baixar para Windows</b></a>
   &nbsp;·&nbsp; <a href="#instalar">Instalar</a>
   &nbsp;·&nbsp; <a href="#usar">Usar</a>
   &nbsp;·&nbsp; <a href="https://github.com/viniciuscorredeira/lume/issues">Relatar um problema</a>
@@ -33,18 +33,27 @@ Escolha um pronto ou ajuste desfoque, refração, brilho, cor e outros detalhes.
 
 ## Instalar
 
-1. Baixe o arquivo `.zip` na [página da versão mais recente](https://github.com/viniciuscorredeira/lume/releases/latest).
-2. Extraia para uma pasta fixa, como `Documentos\Lume`. Não abra de dentro do zip.
-3. Abra o `Lume.exe`.
+1. Baixe o [**Instalar-Lume.exe**](https://github.com/viniciuscorredeira/lume/releases/latest/download/Instalar-Lume.exe).
+2. Abra e clique em **Instalar**. Não precisa de administrador.
+3. Pronto: o widget aparece na área de trabalho, e você já pode apagar o instalador.
 
-Não precisa instalar mais nada: o .NET Framework 4, que ele usa, já vem no Windows 10 e no 11.
+O Lume fica em `%LocalAppData%\Programs\Lume`, só na sua conta, com atalho no menu Iniciar. Não precisa instalar mais nada: o .NET Framework 4, que ele usa, já vem no Windows 10 e no 11.
 
 > [!NOTE]
 > O Windows pode avisar que "protegeu o computador", porque o Lume não tem assinatura digital, que é paga. Se você baixou desta página e quer continuar, clique em **Mais informações** e em **Executar assim mesmo**. O código está todo aqui, e você também pode [compilar o seu](#compilar).
 
-**Para atualizar:** feche o Lume, extraia o zip novo e copie os arquivos por cima dos antigos. Suas preferências ficam.
+**Para atualizar:** abra o instalador novo e clique em **Atualizar**. Suas preferências ficam, inclusive para quem usava o Lume do zip.
 
-**Para remover:** em Ajustes > Geral, desligue "Abrir junto com o Windows" e, se houver, remova o leitor de temperatura. Depois feche o Lume e apague a pasta.
+**Para remover:** no Windows, abra Configurações > Aplicativos > Aplicativos instalados, procure por Lume e clique em **Desinstalar**.
+
+<details>
+<summary>Prefere sem instalar?</summary>
+
+Baixe o `.zip` na [página da versão mais recente](https://github.com/viniciuscorredeira/lume/releases/latest), extraia para uma pasta fixa e abra o `Lume.exe`. Se você apagar a pasta, o Lume vai junto.
+
+Para remover, desligue "Abrir junto com o Windows" em Ajustes > Geral e, se houver, remova o leitor de temperatura. Depois feche o Lume e apague a pasta.
+
+</details>
 
 ## Usar
 
@@ -125,7 +134,7 @@ O PC tem Ryzen 5 5600, Radeon RX 7600, 32 GB de memória, Windows 11 Pro e monit
 **O Lume não envia nada.** Ele só usa a internet se você ligar a temperatura do processador, para baixar o PawnIO uma vez.
 
 - As preferências ficam no `settings.ini`, ao lado do programa.
-- Fora da pasta, ele grava no Registro a opção de abrir com o Windows e, se você instalar, o leitor de temperatura.
+- Fora da pasta, ele grava no Registro a opção de abrir com o Windows. O instalador cria os atalhos e o registro em Aplicativos instalados, e o leitor de temperatura só entra se você quiser.
 - A prévia da página Posição mostra a área de trabalho e a barra de tarefas, nunca os programas abertos. Essa imagem fica só na memória, enquanto a página está aberta.
 
 ## O que ainda não foi testado
@@ -145,6 +154,12 @@ Não precisa do Visual Studio: o compilador já vem no Windows. Feche o Lume e, 
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File build.ps1
+```
+
+Para gerar também o instalador, na pasta `dist`:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File setup\build.ps1
 ```
 
 ## Licença

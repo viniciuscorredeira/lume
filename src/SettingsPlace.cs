@@ -347,14 +347,21 @@ partial class SettingsWindow
     {
         if (host.ActualWidth < 60) return;
         Arrange();
-        if (widgetShot != null) widgetShot.Dispose();
-        widgetShot = pen.Compose(wall.Copy, place, data, fresh);
-        if (fresh || dragging) glassAt = Environment.TickCount;
-        if (fresh || shadeShot == null)
+        // Enquanto espera o desenho, o Windows poderia entregar outros eventos (como a troca de janela) e a prévia
+        // usaria uma imagem pela metade. Por isso eles aguardam, e a imagem antiga só sai depois que a nova fica pronta.
+        D.Bitmap oldWidget = widgetShot, oldShade = null;
+        using (Dispatcher.DisableProcessing())
         {
-            if (shadeShot != null) shadeShot.Dispose();
-            shadeShot = pen.Shadow(size, out shadeMargin);
+            widgetShot = pen.Compose(wall.Copy, place, data, fresh);
+            if (fresh || shadeShot == null)
+            {
+                oldShade = shadeShot;
+                shadeShot = pen.Shadow(size, out shadeMargin);
+            }
         }
+        if (oldWidget != null) oldWidget.Dispose();
+        if (oldShade != null) oldShade.Dispose();
+        if (fresh || dragging) glassAt = Environment.TickCount;
         PaintCover();
     }
 

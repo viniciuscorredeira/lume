@@ -89,6 +89,7 @@ static class Program
         if (mode == "--cpu-sensor") { Environment.ExitCode = CpuSensor.Publish(); return; }
         if (mode == "--cpu-on") { Environment.ExitCode = CpuSensor.Install(); return; }
         if (mode == "--cpu-off") { Environment.ExitCode = CpuSensor.Uninstall(); return; }
+        if (mode == "--uninstall") { Environment.ExitCode = RunUninstall(args); return; }
         var s = Settings.Load();
         if (mode == "--settings" || mode == "--settings-png") RunSettings(s, args.Length > 1 ? args : null);
         else RunWidget(s, mode == "--png" ? args : null);
@@ -109,7 +110,7 @@ static class Program
         bool first;
         using (new Mutex(true, "Lume.SingleInstance", out first))
         {
-            if (!first) return;
+            if (!first) { WidgetForm.OpenSettings(); return; } // atalho clicado com o widget já aberto
             SyncStartup(s);
             while (true)
             {
@@ -123,6 +124,35 @@ static class Program
                 s = Settings.Load();
             }
         }
+    }
+
+    // Remove o Lume instalado. --quiet remove sem perguntar e guarda as preferências.
+    // Prévia: --uninstall --png arquivo.png [light|dark] [fim|erro]
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    static int RunUninstall(string[] args)
+    {
+        Func<bool> sensor = CpuSensor.Installed ? () => CpuSensor.Elevate(false) == CpuSensor.Ok : (Func<bool>)null;
+        if (args.Length > 2 && args[1] == "--png")
+        {
+            new SetupWindow(true, sensor, args.Length > 3 && args[3] == "light").SavePng(args[2], args.Length > 4 ? args[4] : "");
+            return 0;
+        }
+        // Fora da pasta de instalação (versão do zip) não há o que remover aqui.
+        if (!string.Equals(Assembly.GetExecutingAssembly().Location, Setup.Exe, StringComparison.OrdinalIgnoreCase)) return 2;
+        Directory.SetCurrentDirectory(Environment.SystemDirectory); // solta a pasta, para ela poder ser apagada
+        if (args.Contains("--quiet"))
+        {
+            try { Setup.Uninstall(false); }
+            catch (Exception) { return 1; }
+        }
+        else
+        {
+            var w = new SetupWindow(true, sensor);
+            new System.Windows.Application().Run(w);
+            if (!w.Removed) return 1;
+        }
+        Setup.EraseAfterExit();
+        return 0;
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
